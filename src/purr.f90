@@ -1910,7 +1910,7 @@ contains
          els(itemp,ie)=spot
       enddo
    enddo
-   call fsort(es,xs,ne,1)
+   call fsort(es,ne)
 
    !--loop over sequences
    do 170 k=1,nseq0
@@ -2277,7 +2277,7 @@ contains
       do ie=1,ne
          es(ie)=els(itemp,ie)+fis(itemp,ie)+cap(itemp,ie)+bkg(1)
       enddo
-      call fsort(es,xs,ne,1)
+      call fsort(es,ne)
       tmin(itemp)=es(1)
       tmax(itemp)=es(ne)
       nebin=int(nsamp/(nbin-10+1.76))
@@ -2399,6 +2399,12 @@ contains
          sigf(3,i,itemp)=bval(3,i,itemp)/bval(6,i,itemp)
          sigf(4,i,itemp)=bval(4,i,itemp)/bval(6,i,itemp)
          sigf(5,i,itemp)=bval(5,i,itemp)/bval(7,i,itemp)
+         if (sigf(3,i,itemp).lt.0.0) sigf(3,i,itemp)=0.0
+         if (sigf(5,i,itemp).lt.0.0) sigf(5,i,itemp)=0.0
+         if (sigf(4,i,itemp).lt.0.0) then
+            sigf(4,i,itemp)=0.0
+            sigf(2,i,itemp)=sigf(1,i,itemp)
+         endif
       enddo
    enddo
    if (iprint.gt.0) then
@@ -2495,12 +2501,6 @@ contains
          sigf(3,i,itemp)=bval(3,i,itemp)/bval(6,i,itemp)
          sigf(4,i,itemp)=bval(4,i,itemp)/bval(6,i,itemp)
          sigf(5,i,itemp)=bval(5,i,itemp)/bval(7,i,itemp)
-         if (sigf(3,i,itemp).lt.0.0) sigf(3,i,itemp)=0.0
-         if (sigf(5,i,itemp).lt.0.0) sigf(5,i,itemp)=0.0
-         if (sigf(4,i,itemp).lt.0.0) then
-            sigf(4,i,itemp)=0.0
-            sigf(2,i,itemp)=sigf(1,i,itemp)
-         endif
       enddo
    enddo
    if (iprint.gt.0) then
@@ -2786,7 +2786,7 @@ contains
    return
    end subroutine uw2
 
-   subroutine fsort(x,y,n,i)
+   subroutine fsort(x,n)
    !-------------------------------------------------------------------
    ! Floating-point sort routine.
    ! Sort x and y into increasing x order.
@@ -2798,20 +2798,45 @@ contains
    integer::k,j
    real(kr)::xt,yt
 
-   do  k=1,n-1
-      do j=k+1,n
-         if (x(k).gt.x(j)) then
-            xt=x(k)
-            yt=y(k)
-            x(k)=x(j)
-            y(k)=y(j)
-            x(j)=xt
-            y(j)=yt
-         endif
-      enddo
-   enddo
+   if (n <= 1) return
+   call quicksort(x,1,n)
+     
    return
    end subroutine fsort
+
+   recursive subroutine quicksort(a,l,r)
+    real(kr), intent(inout) :: a(:)
+    integer, intent(in) :: l, r
+    integer :: i, j
+    real(kr) :: pivot, ta
+
+    i = l
+    j = r
+    pivot = a((l+r)/2)
+
+    do
+        do while (a(i) < pivot)
+            i = i + 1
+        end do
+        do while (a(j) > pivot)
+            j = j - 1
+        end do
+
+        if (i <= j) then
+            ta = a(i)
+            a(i) = a(j)
+            a(j) = ta
+
+            i = i + 1
+            j = j - 1
+        end if
+
+        if (i > j) exit
+     end do
+
+     if (l < j) call quicksort(a,l,j)
+     if (i < r) call quicksort(a,i,r)
+   end subroutine quicksort
 
    subroutine fsrch(x,xarray,n,i,k)
    !-------------------------------------------------------------------
