@@ -5348,7 +5348,7 @@ contains
    integer::nl,nw,nb,net2,nin,nalph,nemax,nx,net,ne,net1,nett
    real(kr)::e,enext,en,ebot,f1,ej,ejp,f2,f3,f4
    real(kr)::elim,g3,g4,ei,enxt,fac,flag,t,wtf,xc,time
-   real(kr)::tt,ss,s1,s2,sigzj,ttt
+   real(kr)::tt,ss,s1,s2,sigzj,ttt,ehi
    real(kr)::alpha(3)
    real(kr),dimension(:),allocatable::fout
    real(kr),dimension(:),allocatable::denom,add,factor,tot
@@ -5434,10 +5434,14 @@ contains
       enext=felo
       net=0
       ne=0
-      do while (e.lt.fehi.and.ne.lt.nemax)
+      !--ehi: this temperature's limit of the computed flux. It starts at
+      !--the input fehi for every temperature; fehi itself is not changed,
+      !--so a temperature stopped by nflmax does not lower the next one's.
+      ehi=fehi
+      do while (e.lt.ehi.and.ne.lt.nemax)
          ne=ne+1
          e=enext
-         if (e.gt.fehi) e=fehi
+         if (e.gt.ehi) e=ehi
          call gety1(e,enext,idis,tt,nscr,scr1)
          call gety2(e,en,idis,ss,nin,scr2)
          call getwtf(e,en,idis,0,wtf)
@@ -5449,10 +5453,10 @@ contains
             b(iz+3+li)=(sigz(iz)-sam)*wtf*(1-beta)
          enddo
       enddo
-      fehi=e
+      ehi=e
 
-      !--assume nr flux at fehi and above
-      !--calculate contributions below fehi for nr flux
+      !--assume nr flux at ehi and above
+      !--calculate contributions below ehi for nr flux
       do iz=1,nsigz
          b(iz+3+li)=(sigz(iz)+sigpot)*wtf/(sigz(iz)+tt)
       enddo
@@ -5461,8 +5465,8 @@ contains
          do je=1,lim
             lj=nx*(je-1)
             e=b(lj+1)
-            if (e.ge.alpha(k)*fehi) then
-               f1=(1-alpha(k)*fehi/e)*wtf/(1-alpha(k))
+            if (e.ge.alpha(k)*ehi) then
+               f1=(1-alpha(k)*ehi/e)*wtf/(1-alpha(k))
                do iz=1,nsigz
                   if (k.eq.1) b(lj+3+iz)=b(lj+3+iz)+f1*sigpot
                   if (k.eq.2) b(lj+3+iz)=b(lj+3+iz)&
