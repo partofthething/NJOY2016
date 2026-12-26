@@ -1,0 +1,37 @@
+-- THERMR free-gas H1 with emax = 20 eV (above the 10 eV end of calcem's grid)
+moder
+ 20 -21/
+reconr
+ -21 -22/
+ 'H1 pendf'/
+ 125 1/
+ 0.001 0. 0.005/
+ 'H1 free gas, emax 20 eV'/
+ 0/
+broadr
+ -21 -22 -23/
+ 125 1/
+ 0.001/
+ 293.6/
+ 0/
+thermr
+ 0 -23 -24/
+ 0 125 16 1 1 0 0 1 221 0/
+ 293.6/
+ 0.001 20.0/
+groupr
+ -21 -24 0 -25/
+ 125 24 0 4 1 1 1 1 0/
+ 'H1 groupr'/
+ 293.6/
+ 1.0e10/
+ 0.2 0.0253 820.3e3 1.40e6/
+ 3 2/
+ 3 221/
+ 6 2/
+ 6 221/
+ 0/
+ 0/
+moder
+ -25 26/
+stop
