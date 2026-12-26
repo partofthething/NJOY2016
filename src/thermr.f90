@@ -1542,7 +1542,9 @@ contains
    !-------------------------------------------------------------------
    ! Calculate incoherent inelastic scattering kernels from
    ! s(alpha,beta) in endf mf7 format or from analytic models
-   ! of s(alpha,beta). The incident energy grid is fixed (see egrid).
+   ! of s(alpha,beta). The incident energy grid is fixed (see egrid);
+   ! if emax is above its last point, the grid is extended above it
+   ! with nxdec points per decade up to the first point above emax.
    ! For iform=0, the secondary energy and scattering cosine grids
    ! are determined adaptively for linear interpolations.  A compact
    ! angle representation using equally probable cosines is generated.
@@ -1573,14 +1575,17 @@ contains
    real(kr)::u,xl,yl,sum
    real(kr)::tone,elo
    integer,parameter::ngrid=118
+   integer,parameter::nxmax=100
+   integer,parameter::nxdec=25
    integer,parameter::nlmax=65
    integer,parameter::nemax=5000
    integer,parameter::mumax=300
    integer,parameter::imax=20
    real(kr)::ex(imax),x(imax),y(nlmax,imax),yt(nlmax)
    real(kr)::yy(imax),yu(2*nemax)
-   real(kr)::ubar(ngrid)
-   real(kr)::u2,u2last,u3,u3last,p2(ngrid),p3(ngrid),p(4)
+   real(kr)::ubar(ngrid+nxmax)
+   real(kr)::u2,u2last,u3,u3last,p2(ngrid+nxmax),p3(ngrid+nxmax),p(4)
+   real(kr)::eg(ngrid+nxmax)
    real(kr)::uj(mumax),sj(mumax)
    real(kr),dimension(:),allocatable::alpha,beta
    real(kr),dimension(:,:),allocatable::sab
@@ -1620,7 +1625,7 @@ contains
    real(kr),parameter::uumin=0.00001e0_kr
    real(kr),parameter::yumin=2.e-7_kr
    integer,parameter::nlpmx=10
-   save nwtab,sabmin,nl,nlt,nlp,nlp1,nl1,nnl,jmax,nne
+   save nwtab,sabmin,nl,nlt,nlp,nlp1,nl1,nnl,jmax,nne,eg
    tevz=therm
 
    !--initialize if itemp=1.
@@ -1636,11 +1641,28 @@ contains
       nl1=nl+1
       nnl=-nl
       jmax=(nwscr-50)/nl
-      nne=0
-      do i=1,ngrid
-         if (egrid(i).gt.emax.and.nne.eq.0) nne=i
+      ! the fixed grid, extended above egrid(ngrid) only when emax
+      ! is above it (results for emax<=egrid(ngrid) are unchanged)
+      eg(1:ngrid)=egrid
+      nne=ngrid
+      if (emax.gt.egrid(ngrid)) then
+         do while (eg(nne).le.emax)
+            if (nne.eq.ngrid+nxmax) call error('calcem',&
+              'emax too large for the extended incident grid.',' ')
+            nne=nne+1
+            eg(nne)=sigfig(egrid(ngrid)*10._kr**(real(nne-ngrid,kr)/nxdec),&
+              3,0)
+         enddo
+         write(strng,'("incident grid extended to",1p,e10.3," ev")')&
+           eg(nne)
+         call mess('calcem',strng,'')
+      endif
+      do i=1,nne
+         if (eg(i).gt.emax) then
+            nne=i
+            exit
+         endif
       enddo
-      if (nne.eq.0) nne=ngrid
       allocate(esi(nne+1))
       allocate(xsi(nne+1))
       nlt=5
@@ -1969,7 +1991,7 @@ contains
    ie=0
   310 continue
    ie=ie+1
-   enow=egrid(ie)
+   enow=eg(ie)
    if (temp.gt.break) then
       tone=therm/bk
       elo=egrid(1)
@@ -2292,7 +2314,7 @@ contains
    ie=0
   520 continue
    ie=ie+1
-   enow=egrid(ie)
+   enow=eg(ie)
    if (ie.gt.1.and.temp.gt.break) enow=enow*temp/break
    enow=sigfig(enow,8,0)
    esi(ie)=enow
