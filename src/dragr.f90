@@ -759,6 +759,7 @@ contains
    real(kr),allocatable,dimension(:) :: scr,deltau
    real(kr),allocatable,dimension(:,:,:) :: rv2,rv3,rv4,flux,rv
    real(kr),allocatable,dimension(:,:,:,:) :: rm2
+   logical lsab(maxgr),lthm(maxgr)
    !
    ! scratch storage allocation
    allocate(scr(maxa))
@@ -893,7 +894,12 @@ contains
      !         vector reactions for thermal scattering.
      !    call fvect(maxgr,maxnl,1,ngen,matno,imt,ytemp,ng,nl2,nzgar,rv2,
      ! &  flux,exist2)
+     !   The bound reactions (mt 222 to 250) are summed. The free-gas
+     !   reaction (mt 221) is used only in the primary groups where no
+     !   bound reaction has data, so that a free-gas thermr run with a
+     !   higher emax continues a bound one above its emax.
      rv2(:maxgr,:maxnl,1)=0.0
+     lsab(:maxgr)=.false.
      exist3=.false.
      do imt=250,221,-1
        call fmatr(maxgr,maxnl,1,ngen,matno,imt,ytemp,ng0,nl2,nzgar,rm2,flux, &
@@ -902,8 +908,10 @@ contains
          exist3=.true.
          nlgar=nl2
          if(ng0.ne.ng) call error('dramat','inconsistent ng(1).',' ')
+         call drasab(maxgr,ng,imt,rm2(:,:,1,1),lsab,lthm)
          do il=1,nl2
            do ig1=1,ng
+             if(.not.lthm(ig1)) cycle
              do ig2=1,ng
                rv2(ig1,il,1)=rv2(ig1,il,1)+rm2(ig1,ig2,il,1)
              enddo
@@ -1916,6 +1924,7 @@ contains
    real(kr),allocatable,dimension(:) :: scr
    real(kr),allocatable,dimension(:,:,:) :: flux
    real(kr),allocatable,dimension(:,:,:,:) :: rm,sigsm
+   logical lsab(maxgr),lthm(maxgr)
    integer,save,dimension(maxmat) :: mtlist= &
    & (/ 2,5,16,17,28,37,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67, &
    & 68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91 /)
@@ -1929,12 +1938,14 @@ contains
    allocate(sigsm(maxgr,maxgr,maxnl,maxnz),stat=alloc_ok)
    if(alloc_ok /= 0) call error('drasc','unable to allocate sigsm',' ')
    !
-   ! recover the number of thermal-corrected groups (ngther).
+   ! recover the number of thermal-corrected groups (ngther), the
+   ! largest over every thermal reaction at this temperature (a
+   ! free-gas mt 221 may reach above a bound s(alpha,beta) range).
    ngther=0
    call repoz(nin)
    10 lfind=.false.
    call skiprz(nin,1)
-   do while (.not.lfind)
+   11 do while (.not.lfind)
      if(nin.lt.0) then
        read(-nin,end=20) math,mfh,mth,nb,nw
      else if(nin.gt.0) then
@@ -1956,8 +1967,7 @@ contains
    lfind=.true.
    do while (mth.ne.0) ! loop over energy groups
      if(.not.lfind) call listio(nin,0,0,scr(1),nb,nw)
-     if(n2h.eq.ng) go to 20
-     ngther=max(ngther,n2h)
+     if(n2h.ne.ng) ngther=max(ngther,n2h)
      lfind=.false.
      loc=1+nw
      do while (nb.ne.0)
@@ -1965,7 +1975,11 @@ contains
        call moreio(nin,0,0,scr(loc),nb,nw)
        loc=loc+nw
      enddo
+     if(n2h.eq.ng) exit ! the last group closes the section
    enddo
+   ! look for the next thermal reaction
+   lfind=.false.
+   go to 11
    20 ngther=min(ngther,igrest)
    write(nsyso,'(/ &
    & '' number of energy groups affected by thermalization for '', &
@@ -1983,16 +1997,21 @@ contains
        enddo
      enddo
    enddo
+   ! bound reactions (mt 222 to 250) are summed; the free-gas one
+   ! (mt 221) is used only in primary groups without bound data.
+   lsab(:maxgr)=.false.
    exist3=.false.
    do imt=250,221,-1
      call fmatr(maxgr,maxnl,1,nin,matd,imt,ytemp,ng,nl2,nz,rm,flux,exist2)
      if(exist2) then
        exist3=.true.
        nlgar=nl2
+       call drasab(maxgr,ng,imt,rm(:,:,1,1),lsab,lthm)
        do iz=1,maxnz
          do il=1,nl2
            do ig2=1,ng
              do ig1=ngther+1,ng
+               if(.not.lthm(ig1)) cycle
                sigsm(ig1,ig2,il,iz)=sigsm(ig1,ig2,il,iz)+rm(ig1,ig2,il,1)
              enddo
            enddo
@@ -2177,6 +2196,37 @@ contains
    deallocate(gar,scr)
    return
    end subroutine drasc
+   !
+   subroutine drasab(maxgr,ng,mt,rm,lsab,lthm)
+   !-----------------------------------------------------------------
+   !   select the primary groups taken from thermal reaction mt.
+   !   bound reactions (mt 222 to 250) are used in every group, and
+   !   lsab flags the groups where one has data. The free-gas reaction
+   !   (mt 221) is used only where no bound reaction has data. Call
+   !   with mt in decreasing order, so that mt 221 comes last.
+   !   input parameters:
+   !   maxgr   first dimension of rm. Maximum number of energy groups.
+   !   ng      number of energy groups.
+   !   mt      thermal reaction index (221 to 250).
+   !   rm      P0 matrix of the reaction (primary->secondary).
+   !   input/output parameter:
+   !   lsab    primary groups with bound data.
+   !   output parameter:
+   !   lthm    primary groups to take from reaction mt.
+   !-----------------------------------------------------------------
+   integer maxgr,ng,mt,ig1
+   real(kr) rm(maxgr,maxgr)
+   logical lsab(maxgr),lthm(maxgr)
+   !
+   do ig1=1,ng
+     if(mt.gt.221) then
+       lthm(ig1)=.true.
+       if(any(rm(ig1,:ng).ne.0.0)) lsab(ig1)=.true.
+     else
+       lthm(ig1)=.not.lsab(ig1)
+     endif
+   enddo
+   end subroutine drasab
    !
    subroutine fmatr(maxgr,maxnl,maxnz,nin,matd,mt,ytemp,ng,nl,nz,rm,flux,exist)
    !-----------------------------------------------------------------
