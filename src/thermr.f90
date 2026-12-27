@@ -1545,6 +1545,13 @@ contains
    ! of s(alpha,beta). The incident energy grid is fixed (see egrid);
    ! if emax is above its last point, the grid is extended above it
    ! with nxdec points per decade up to the first point above emax.
+   ! Opt-in: environment variable NJOY_THERMR_NESUB = n (2 to nsubmx)
+   ! puts n-1 extra incident energies, equally spaced in ln E, in every
+   ! interval of that grid. GROUPR (getaed) and ACER interpolate the
+   ! kernel between incident energies, and on the fixed grid that
+   ! interpolation breaks detailed balance: the equilibrium of H in
+   ! H2O at 600 K is about 1% off a Maxwellian at 3 meV. Unset or 1,
+   ! the grid and every output are unchanged.
    ! For iform=0, the secondary energy and scattering cosine grids
    ! are determined adaptively for linear interpolations.  A compact
    ! angle representation using equally probable cosines is generated.
@@ -1577,15 +1584,20 @@ contains
    integer,parameter::ngrid=118
    integer,parameter::nxmax=100
    integer,parameter::nxdec=25
+   integer,parameter::nsubmx=16
+   integer::nesub,istat,ig
+   character(len=16)::envval
+   real(kr),dimension(:),allocatable::egs
    integer,parameter::nlmax=65
    integer,parameter::nemax=5000
    integer,parameter::mumax=300
    integer,parameter::imax=20
    real(kr)::ex(imax),x(imax),y(nlmax,imax),yt(nlmax)
    real(kr)::yy(imax),yu(2*nemax)
-   real(kr)::ubar(ngrid+nxmax)
-   real(kr)::u2,u2last,u3,u3last,p2(ngrid+nxmax),p3(ngrid+nxmax),p(4)
-   real(kr)::eg(ngrid+nxmax)
+   real(kr)::ubar(nsubmx*(ngrid+nxmax))
+   real(kr)::u2,u2last,u3,u3last,p(4)
+   real(kr)::p2(nsubmx*(ngrid+nxmax)),p3(nsubmx*(ngrid+nxmax))
+   real(kr)::eg(nsubmx*(ngrid+nxmax))
    real(kr)::uj(mumax),sj(mumax)
    real(kr),dimension(:),allocatable::alpha,beta
    real(kr),dimension(:,:),allocatable::sab
@@ -1663,6 +1675,32 @@ contains
             exit
          endif
       enddo
+      ! opt-in subdivision of every grid interval (see above)
+      nesub=1
+      call get_environment_variable('NJOY_THERMR_NESUB',envval,&
+        status=istat)
+      if (istat.eq.0) read(envval,*) nesub
+      if (nesub.lt.1.or.nesub.gt.nsubmx) call error('calcem',&
+        'NJOY_THERMR_NESUB must be 1 to 16.',' ')
+      if (nesub.gt.1) then
+         allocate(egs(nne))
+         egs=eg(1:nne)
+         ig=0
+         do i=1,nne-1
+            do j=0,nesub-1
+               ig=ig+1
+               eg(ig)=sigfig(egs(i)*(egs(i+1)/egs(i))**&
+                 (real(j,kr)/nesub),7,0)
+            enddo
+         enddo
+         ig=ig+1
+         eg(ig)=egs(nne)
+         nne=ig
+         deallocate(egs)
+         write(strng,'(i3," incident energies per grid interval:",&
+           &i6," in all")') nesub,nne
+         call mess('calcem',strng,'')
+      endif
       allocate(esi(nne+1))
       allocate(xsi(nne+1))
       nlt=5
